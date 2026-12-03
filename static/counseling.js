@@ -24,7 +24,7 @@ function loadPlaces() {
     });
     setTimeout(() => reject(new Error('Maps load timeout')), 12000);
     window.firstStepMapsReady = () => resolve(window.google.maps.importLibrary('places'));
-    window.gm_authFailure = () => reject(new Error('Maps authentication failed'));
+    window.gm_authFailure = () => reject(Object.assign(new Error('Maps authentication failed'), {code: 'maps-auth'}));
     script.onerror = () => reject(new Error('Maps load failed'));
     script.src = 'https://maps.googleapis.com/maps/api/js?' + params;
     script.async = true;
@@ -56,7 +56,7 @@ nearby.addEventListener('click', async () => {
   }
 
   if (!window.isSecureContext || !navigator.geolocation) {
-    offerAreaSearch('이 주소에서는 위치를 사용할 수 없어요. 이 컴퓨터에서 http://127.0.0.1:5000으로 열거나 HTTPS 주소를 사용해 주세요. 시·군·구를 직접 검색할 수도 있어요.');
+    offerAreaSearch('휴대폰과 다른 기기에서 현재 위치를 사용하려면 HTTPS 주소로 접속해야 해요. 공유받은 https:// 주소를 Chrome이나 Safari에서 열어 주세요. 시·군·구를 직접 검색할 수도 있어요.');
     return;
   }
 
@@ -104,8 +104,10 @@ nearby.addEventListener('click', async () => {
     }
     if (!nearest.googleMapsURI) throw new Error('Missing Google Maps URL');
     window.location.assign(nearest.googleMapsURI);
-  } catch {
-    offerAreaSearch('Google Places 검색을 완료하지 못했어요. 시·군·구를 입력해 검색할 수 있어요.');
+  } catch (error) {
+    offerAreaSearch(error?.code === 'maps-auth'
+      ? `Google 지도 인증이 거부됐어요. 운영자는 지도 API 키의 허용 웹사이트에 ${window.location.origin}/*을 등록해 주세요. 시·군·구 직접 검색도 가능해요.`
+      : 'Google Places 검색을 완료하지 못했어요. 시·군·구를 입력해 검색할 수 있어요.');
   } finally {
     nearby.disabled = false;
   }
@@ -120,6 +122,6 @@ areaForm.addEventListener('submit', event => {
     district.reportValidity();
     return;
   }
-  const params = new URLSearchParams({q: area + ' ' + query});
-  window.location.assign('https://www.google.com/search?' + params);
+  const params = new URLSearchParams({api: '1', query: area + ' ' + query});
+  window.location.assign('https://www.google.com/maps/search/?' + params);
 });

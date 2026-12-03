@@ -85,9 +85,12 @@ export async function setupResume(document, events, load = loadFirebase) {
     } catch (error) {
       if (reference !== startedAt) return;
       const messages = {
-        'auth/popup-closed-by-user': '로그인 창을 닫았어요.',
-        'auth/popup-blocked': '브라우저에서 로그인 팝업을 차단했어요. 이 사이트의 팝업을 허용해 주세요.',
-        'auth/unauthorized-domain': '현재 접속 주소가 Firebase 승인된 도메인에 등록되지 않았어요. Authentication → 설정 → 승인된 도메인에서 주소창의 호스트를 추가해 주세요.',
+        'auth/popup-closed-by-user': '로그인 창이 완료 전에 닫혔어요. 앱 안에서 열었다면 링크를 복사해 Chrome이나 Safari에서 직접 열어 주세요.',
+        'auth/cancelled-popup-request': '로그인 창 요청이 중단됐어요. 열려 있는 로그인 창을 확인한 뒤 다시 눌러 주세요.',
+        'auth/disallowed-useragent': '이 앱 안의 브라우저에서는 Google 로그인을 사용할 수 없어요. 링크를 복사해 Chrome이나 Safari에서 직접 열어 주세요.',
+        'auth/popup-blocked': '로그인 팝업이 차단됐어요. 카카오톡 등 앱 안에서 열었다면 주소를 Chrome이나 Safari에서 열고, 이 사이트의 팝업을 허용해 주세요.',
+        'auth/unauthorized-domain': `현재 접속 주소가 Firebase 승인된 도메인에 등록되지 않았어요. 운영자는 Authentication → 설정 → 승인된 도메인에 ${events.location?.hostname ?? '주소창의 호스트'}를 추가해 주세요. 공유 주소가 바뀌면 새 주소도 등록해야 해요.`,
+        'auth/operation-not-supported-in-this-environment': '이 주소나 브라우저에서는 Google 로그인을 사용할 수 없어요. 공유받은 HTTPS 주소를 Chrome이나 Safari에서 열어 주세요.',
         'auth/operation-not-allowed': 'Firebase에서 Google 로그인을 켜 주세요. Authentication → 로그인 방법 → Google에서 설정할 수 있어요.',
         'auth/configuration-not-found': 'Firebase Authentication 설정을 찾지 못했어요. Firebase Console에서 Authentication을 시작하고 Google 로그인을 켜 주세요.',
         'auth/invalid-api-key': 'Firebase 웹 앱 API 키가 올바르지 않아요. 프로젝트 설정의 웹 앱 설정값과 .env를 확인해 주세요.',
@@ -131,9 +134,17 @@ export async function setupResume(document, events, load = loadFirebase) {
       '서버에 저장했어요. 같은 계정으로 로그인한 다른 기기에서도 볼 수 있어요.',
       '서버에 저장 중이에요. 연결이 끊기면 완료 확인까지 기다려 주세요…');
   });
-  login.addEventListener('click', () => run(
+  login.addEventListener('click', () => {
+    if (events.location?.protocol === 'http:' &&
+        !['localhost', '127.0.0.1', '[::1]'].includes(events.location.hostname)) {
+      status.textContent = '다른 기기에서 Google 로그인하려면 HTTPS 공유 주소를 Chrome이나 Safari에서 열어 주세요.';
+      return;
+    }
+    return run(
     () => firebase.signInWithPopup(auth, new firebase.GoogleAuthProvider()),
-    '로그인하지 못했어요. 팝업 허용 여부를 확인하고 다시 시도해 주세요.'));
+    '로그인하지 못했어요. 팝업 허용 여부를 확인하고 다시 시도해 주세요.',
+    '', 'Google 로그인 창에서 계정을 선택해 주세요. 창이 보이지 않으면 Chrome이나 Safari에서 링크를 직접 열어 주세요.');
+  });
   logout.addEventListener('click', () => run(() => firebase.signOut(auth), '로그아웃하지 못했어요. 다시 시도해 주세요.'));
   remove.addEventListener('click', () => {
     if (reference && ready && !aiBusy) return changeRecord(null, '저장한 행동을 지웠어요.');
@@ -208,14 +219,16 @@ export async function setupResume(document, events, load = loadFirebase) {
     firebase.onAuthStateChanged(auth, user => {
       unsubscribe?.();
       reference = null;
-      operationError = '';
+      if (user) operationError = '';
       ready = false;
       showStep(null);
       login.hidden = Boolean(user);
       logout.hidden = !user;
       account.textContent = user ? `로그인 계정: ${user.displayName ? user.displayName + ' · ' : ''}${user.email || user.uid}` : '로그인하지 않았어요.';
       notifyAccount(user);
-      status.textContent = user ? '저장한 행동을 서버에서 확인하고 있어요…' : 'Google로 로그인하면 저장한 행동을 불러올 수 있어요.';
+      status.textContent = user ? '저장한 행동을 서버에서 확인하고 있어요…'
+        : operationError || (pending ? 'Google 로그인을 기다리고 있어요. Chrome이나 Safari에서 로그인 창을 확인해 주세요.'
+          : 'Google로 로그인하면 저장한 행동을 불러올 수 있어요.');
       if (!user) return;
       const ownRecord = firebase.doc(db, 'firstStepResume', user.uid);
       reference = ownRecord;

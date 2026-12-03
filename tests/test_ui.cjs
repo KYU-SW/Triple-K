@@ -391,7 +391,7 @@ const ok = data => ({ok:true, json:async () => data});
   for (const [code, expected] of [
     ['auth/unauthorized-domain', /승인된 도메인/],
     ['auth/operation-not-allowed', /Google 로그인을 켜/],
-    ['auth/popup-blocked', /팝업을 차단/],
+    ['auth/popup-blocked', /팝업이 차단/],
   ]) {
     sdk.signInWithPopup = async () => { throw {code}; };
     await syncGet('#sync-login').listeners.click();
