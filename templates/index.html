@@ -151,7 +151,7 @@
       <label for="task">어떤 일을 시작하고 싶나요?</label>
       <textarea id="task" name="task" maxlength="{{ max_task_length }}" required placeholder="예: 교양 수업 보고서 작성하기" aria-describedby="input-help counter"></textarea>
       <div class="form-bottom"><div><div id="input-help" class="small">전체를 끝내기보다, 2~5분의 시작 행동을 찾아요.</div><div id="counter" class="small">0 / {{ max_task_length }}자</div></div><button id="submit" class="primary" type="submit">첫걸음 만들기</button></div>
-      <p class="small" style="margin-top:15px">입력 내용은 행동 제안을 위해 OpenAI로 전송돼요. 이름·연락처 등 개인정보는 적지 않아도 괜찮아요. 할 일 이름과 걸음 수는 이 브라우저에서 로그인 계정별로 저장돼요. 로그인 전 기록은 별도로 보관돼요.</p>
+      <p class="small" style="margin-top:15px">입력 내용은 행동 제안을 위해 OpenAI로 전송돼요. 이름·연락처 등 개인정보는 적지 않아도 괜찮아요. 로그인하면 할 일 이름과 걸음 수를 Firebase에 저장해 다른 기기와 동기화해요. 로그인 전 기록은 이 브라우저에 보관돼요.</p>
     </form>
     <div id="status" role="status" aria-live="polite"></div>
     <div id="error" role="alert" hidden></div>
@@ -183,7 +183,9 @@
       <p id="walk-empty">완료한 행동이 여기에 표시돼요</p>
       <ul id="walk-chart" class="walk-chart" aria-label="전체와 할 일별 걸음 수"></ul>
       <p id="walk-account" class="small" role="status"></p>
-      <p class="small">걸음 기록은 이 브라우저에서 계정별로 보관돼요. 다른 기기와 동기화되지는 않아요. 기존 공통 기록은 로그인 전 기록으로 남아요.</p>
+      <p class="small">로그인하면 할 일 이름과 걸음 수를 Firebase에 저장해 같은 계정의 다른 기기에서도 볼 수 있어요. 로그인 전 기록은 이 브라우저에 보관돼요.</p>
+      <p id="walk-sync-status" class="small" role="status"></p>
+      <button id="import-walk-history" type="button" hidden>이 기기의 이전 걸음 가져오기</button>
       <button id="clear-walk-history" type="button">걸음 기록 지우기</button>
       <p id="walk-clear-status" class="small" role="status"></p>
       <p id="walk-storage-message" class="small" role="status" hidden>브라우저 저장소를 사용할 수 없어 이 화면에서만 걸음 수를 확인할 수 있어요.</p>
@@ -250,6 +252,14 @@
     const walkDialog = document.querySelector('#walk-history');
     const walkStorageMessage = document.querySelector('#walk-storage-message');
     let walkHistory = readWalkHistory();
+    let walkCloud = null;
+    let walkReady = false;
+    let walkBusy = false;
+    let walkEpoch = null;
+    let localWalkHistory = null;
+    const refreshWalkButtons = [];
+    const walkSyncStatus = document.querySelector('#walk-sync-status');
+    const importWalkButton = document.querySelector('#import-walk-history');
     const textLength = value => Array.from(value).length;
 
     function readWalkHistory(fallback = {previous: 0, tasks: new Map()}) {
@@ -270,8 +280,9 @@
         return fallback;
       }
     }
-    function changeWalkCount(task, delta) {
+    function changeWalkCount(task, delta, id) {
       if (!walkKey) return;
+      if (walkCloud) return cloudWalkOperation(() => walkCloud.change(task, delta, id));
       if (walkStorageMessage.hidden) walkHistory = readWalkHistory(walkHistory);
       const {previous, tasks} = walkHistory;
       const count = (tasks.get(task) ?? 0) + delta;
@@ -284,6 +295,34 @@
         walkStorageMessage.hidden = false;
       }
       renderWalkHistory();
+      return true;
+    }
+    async function cloudWalkOperation(operation) {
+      if (walkBusy || !walkReady) return false;
+      const connection = walkCloud;
+      walkBusy = true;
+      updateWalkButtons();
+      walkSyncStatus.textContent = '걸음 기록을 저장하고 있어요…';
+      try {
+        await operation();
+        if (walkCloud !== connection) return false;
+        walkSyncStatus.textContent = '걸음 기록을 서버에 저장했어요.';
+        return true;
+      } catch {
+        if (walkCloud === connection) walkSyncStatus.textContent = '걸음 기록을 저장하지 못했어요. 연결과 Firestore 규칙을 확인한 뒤 다시 눌러 주세요.';
+        return false;
+      } finally {
+        if (walkCloud === connection) {
+          walkBusy = false;
+          updateWalkButtons();
+        }
+      }
+    }
+    function updateWalkButtons() {
+      refreshWalkButtons.forEach(refresh => refresh());
+      importWalkButton.disabled = walkBusy || !walkReady;
+      const hasWalks = walkHistory.previous > 0 || walkHistory.tasks.size > 0;
+      document.querySelector('#clear-walk-history').disabled = !hasWalks || walkBusy || Boolean(walkCloud && !walkReady);
     }
     function renderWalkHistory() {
       document.querySelector('#walk-account').textContent = walkAccount;
@@ -307,6 +346,7 @@
         fragment.append(item);
       }
       document.querySelector('#walk-chart').replaceChildren(fragment);
+      updateWalkButtons();
     }
     function renderRoundProgress() {
       roundRevision += 1;
@@ -331,6 +371,10 @@
       cancel.setAttribute('aria-label', `${index + 1}번 행동 완료 취소`);
       cancel.hidden = confirmed.hidden = true;
       let completed = false;
+      let changeNumber = 0;
+      const cardId = window.crypto?.randomUUID();
+      const refresh = () => { complete.disabled = cancel.disabled = !walkKey || walkBusy || Boolean(walkCloud && !walkReady); };
+      refreshWalkButtons.push(refresh);
       complete.disabled = cancel.disabled = !walkKey;
       function unmark() {
         completed = false;
@@ -339,21 +383,31 @@
         complete.disabled = cancel.disabled = !walkKey;
       }
       resetCompletionControls.push(unmark);
-      complete.addEventListener('click', () => {
+      complete.addEventListener('click', async () => {
         if (!walkKey || completed || !cards.contains(controls)) return;
+        if (walkCloud) {
+          const connection = walkCloud;
+          const saved = await changeWalkCount(task, 1, cardId + '-' + changeNumber);
+          if (!saved || connection !== walkCloud || !cards.contains(controls)) return;
+          changeNumber += 1;
+        } else changeWalkCount(task, 1);
         completed = true;
         roundCompleted += 1;
-        changeWalkCount(task, 1);
         renderRoundProgress();
         complete.hidden = true;
         cancel.hidden = confirmed.hidden = false;
         cancel.focus();
       });
-      cancel.addEventListener('click', () => {
+      cancel.addEventListener('click', async () => {
         if (!walkKey || !completed || !cards.contains(controls)) return;
+        if (walkCloud) {
+          const connection = walkCloud;
+          const saved = await changeWalkCount(task, -1, cardId + '-' + changeNumber);
+          if (!saved || connection !== walkCloud || !cards.contains(controls)) return;
+          changeNumber += 1;
+        } else changeWalkCount(task, -1);
         unmark();
         roundCompleted -= 1;
-        changeWalkCount(task, -1);
         renderRoundProgress();
         complete.focus();
       });
@@ -399,6 +453,11 @@
     const walkClearStatus = document.querySelector('#walk-clear-status');
     window.addEventListener('first-step:account-changed', event => {
       const {uid, projectId, label} = event.detail;
+      walkCloud = null;
+      walkReady = walkBusy = false;
+      walkEpoch = null;
+      importWalkButton.hidden = true;
+      walkSyncStatus.textContent = '';
       const nextKey = uid ? `first-step-walks-v3:${encodeURIComponent(projectId)}:${encodeURIComponent(uid)}` : guestWalkKey;
       walkAccount = uid ? `이 브라우저의 계정별 기록: ${label}` : '로그인 전 기록 (이 브라우저)';
       if (nextKey !== walkKey) {
@@ -411,14 +470,53 @@
       }
       renderWalkHistory();
     });
+    window.addEventListener('first-step:walk-connection', event => {
+      localWalkHistory = walkHistory;
+      walkCloud = event.detail;
+      walkHistory = {previous: 0, tasks: new Map()};
+      walkAccount = walkAccount.replace('이 브라우저의 계정별 기록:', '동기화 계정:');
+      importWalkButton.hidden = !(localWalkHistory.previous || localWalkHistory.tasks.size);
+      renderWalkHistory();
+    });
+    window.addEventListener('first-step:walk-state', event => {
+      if (!walkCloud) return;
+      const {data, ready, message, imported} = event.detail;
+      if (imported) importWalkButton.hidden = true;
+      if (ready !== undefined) walkReady = ready;
+      if (data) {
+        if (walkEpoch !== null && walkEpoch !== data.epoch) resetRoundCompletion();
+        walkEpoch = data.epoch;
+        walkHistory = {previous: data.previous, tasks: new Map(Object.entries(data.tasks))};
+      }
+      if (message && !walkBusy) walkSyncStatus.textContent = message;
+      renderWalkHistory();
+    });
+    importWalkButton.addEventListener('click', async () => {
+      if (!walkCloud || !localWalkHistory) return;
+      let id;
+      try {
+        const key = walkKey + ':import-id';
+        id = localStorage.getItem(key) || window.crypto.randomUUID();
+        localStorage.setItem(key, id);
+      } catch {
+        walkSyncStatus.textContent = '이전 기록의 중복 이전을 막으려면 브라우저 저장소를 허용해 주세요.';
+        return;
+      }
+      await cloudWalkOperation(() => walkCloud.importHistory(localWalkHistory, id));
+    });
     document.querySelector('#open-walk-history').addEventListener('click', () => {
       walkClearStatus.textContent = '';
-      if (walkStorageMessage.hidden) walkHistory = readWalkHistory(walkHistory);
+      if (!walkCloud && walkStorageMessage.hidden) walkHistory = readWalkHistory(walkHistory);
       renderWalkHistory();
       walkDialog.showModal();
     });
-    document.querySelector('#clear-walk-history').addEventListener('click', () => {
+    document.querySelector('#clear-walk-history').addEventListener('click', async () => {
       if (!walkKey) return;
+      if (walkCloud) {
+        if (!window.confirm('같은 계정의 모든 기기에서 걸음 기록을 지울까요? 지운 기록은 되돌릴 수 없어요.')) return;
+        if (await cloudWalkOperation(() => walkCloud.clear())) resetRoundCompletion();
+        return;
+      }
       if (!window.confirm(`${walkAccount}의 걸음 기록과 현재 완료 표시를 지울까요? 다른 계정의 기록은 유지돼요. 지운 기록은 되돌릴 수 없어요.`)) return;
       try {
         if (walkKey === guestWalkKey) localStorage.removeItem(legacyWalkKey);
@@ -435,7 +533,7 @@
       document.querySelector('#close-walk-history').focus();
     });
     window.addEventListener('storage', event => {
-      if (walkKey && (event.key === walkKey || (walkKey === guestWalkKey && event.key === legacyWalkKey) || event.key === null) && walkStorageMessage.hidden) {
+      if (!walkCloud && walkKey && (event.key === walkKey || (walkKey === guestWalkKey && event.key === legacyWalkKey) || event.key === null) && walkStorageMessage.hidden) {
         walkHistory = readWalkHistory(walkHistory);
         if (event.key === null || (event.key === walkKey && event.newValue === null)) resetRoundCompletion();
         renderWalkHistory();
@@ -473,6 +571,7 @@
     function render(data, task, selected, advancing = false) {
       const fragment = document.createDocumentFragment();
       resetCompletionControls.length = 0;
+      refreshWalkButtons.length = 0;
       data.steps.forEach((step, index) => {
         const card = element('article', 'card');
         const top = element('div', 'card-top');
@@ -554,6 +653,7 @@
       requestSteps('/api/refine', {task, step}, step.title, isCurrent).then(done);
     });
     window.addEventListener('first-step:resume-completed', event => {
+      if (event.detail.cloudRecorded && walkCloud) return;
       changeWalkCount(event.detail.task || '이전 저장 행동 (할 일 이름 없음)', 1);
     });
     form.addEventListener('submit', event => {
