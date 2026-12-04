@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: triplek-first-step
+    runtime: python
+    plan: free
+    region: singapore
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 60
+    healthCheckPath: /
+    autoDeployTrigger: off
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.9
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_MODEL
+        value: gpt-4.1-mini
+      - key: OPENAI_API_ACTIVE_UNTIL
+        value: "2026-12-15"
+      - key: GOOGLE_MAPS_BROWSER_KEY
+        sync: false
+      - key: FIREBASE_WEB_CONFIG
+        sync: false
