@@ -1,6 +1,24 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    match /firstStepWalks/{uid} {
+      function owner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      allow get: if owner();
+      allow create, update: if owner()
+        && request.resource.data.keys().hasAll(['previous', 'tasks', 'epoch'])
+        && request.resource.data.keys().hasOnly(['previous', 'tasks', 'epoch'])
+        && request.resource.data.previous is int && request.resource.data.previous >= 0
+        && request.resource.data.tasks is map
+        && request.resource.data.epoch is string;
+      match /operations/{operationId} {
+        allow get: if request.auth != null && request.auth.uid == uid;
+        allow create: if request.auth != null && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['done'])
+          && request.resource.data.done == true;
+      }
+    }
     match /firstStepResume/{uid} {
       function ownsRecord() {
         return request.auth != null && request.auth.uid == uid;
