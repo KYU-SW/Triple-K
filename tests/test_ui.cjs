@@ -347,6 +347,34 @@ const ok = data => ({ok:true, json:async () => data});
   accountReload.document.querySelector('#open-walk-history').listeners.click();
   assert.equal(walkRows(accountReload.document)[0][1], '1걸음');
 
+  const cloudPage = loadPage(undefined, {});
+  cloudPage.window.crypto = require('node:crypto');
+  const cloudGet = selector => cloudPage.document.querySelector(selector);
+  cloudPage.window.dispatchEvent(new CustomEvent('first-step:account-changed',
+    {detail:{uid:'cloud-user', projectId:'cloud-project', label:'동기화 사용자'}}));
+  let finishWalk;
+  cloudPage.window.dispatchEvent(new CustomEvent('first-step:walk-connection', {detail:{
+    change: () => new Promise(resolve => { finishWalk = resolve; }),
+  }}));
+  const walkState = (tasks, epoch = 'initial') => cloudPage.window.dispatchEvent(
+    new CustomEvent('first-step:walk-state', {detail:{data:{tasks, previous:0, epoch}, ready:true}}));
+  walkState({});
+  vm.runInContext('render(' + JSON.stringify(valid) + ', "클라우드 과제")', cloudPage);
+  const cloudControls = cloudGet('#cards').children[0].children[5].children;
+  const completionPending = cloudControls[0].listeners.click();
+  assert.equal(cloudControls[0].disabled, true);
+  assert.match(cloudGet('#round-summary').textContent, /^0개/);
+  walkState({'클라우드 과제':1});
+  finishWalk();
+  await completionPending;
+  assert.match(cloudGet('#round-summary').textContent, /^1개/);
+  assert.equal(walkRows(cloudPage.document)[0][1], '1걸음');
+  cloudGet('#open-walk-history').listeners.click();
+  assert.equal(walkRows(cloudPage.document)[0][1], '1걸음');
+  walkState({}, 'new-clear-generation');
+  assert.match(cloudGet('#round-summary').textContent, /^0개/);
+  console.log('PASS: cloud completion waits for commit, remote graph updates, popup keeps cloud data, remote deletion resets completion');
+
   const moduleText = fs.readFileSync(path.join(__dirname, '../static/resume.js'), 'utf8');
   const {setupResume} = await import('data:text/javascript;base64,' + Buffer.from(moduleText).toString('base64'));
   const syncNodes = new Map();
