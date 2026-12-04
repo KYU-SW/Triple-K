@@ -26,6 +26,8 @@ export async function setupResume(document, events, load = loadFirebase) {
   let db;
   let reference;
   let unsubscribe;
+  let disconnectWalks;
+  let connectWalks;
   let pending = false;
   let unavailable = false;
   let record = null;
@@ -131,7 +133,7 @@ export async function setupResume(document, events, load = loadFirebase) {
     const target = reference;
     return run(() => firebase.setDoc(target, {...stepOnly(event.detail), task, completed:false}),
       '행동을 저장하지 못했어요. 연결 상태를 확인하고 다시 시도해 주세요.',
-      '서버에 저장했어요. 같은 계정으로 로그인한 다른 기기에서도 볼 수 있어요.',
+    '서버에 저장했어요. 같은 계정으로 로그인한 다른 기기에서도 볼 수 있어요.',
       '서버에 저장 중이에요. 연결이 끊기면 완료 확인까지 기다려 주세요…');
   });
   login.addEventListener('click', () => {
@@ -161,6 +163,15 @@ export async function setupResume(document, events, load = loadFirebase) {
         if (reference !== target || !snapshot.exists() || !sameRecord(snapshot.data(), expected)) {
           throw new Error('changed-record');
         }
+        if (changes?.completed && connectWalks) {
+          const walks = firebase.doc(db, 'firstStepWalks', target.id);
+          const walkSnapshot = await transaction.get(walks);
+          const history = walkSnapshot.exists() ? walkSnapshot.data() : {tasks:{}, previous:0, epoch:'initial'};
+          const tasks = new Map(Object.entries(history.tasks));
+          const title = expected.task || '이전 저장 행동 (할 일 이름 없음)';
+          tasks.set(title, (tasks.get(title) ?? 0) + 1);
+          transaction.set(walks, {...history, tasks:Object.fromEntries(tasks)});
+        }
         if (changes === null) transaction.delete(target);
         else transaction.update(target, changes);
       });
@@ -171,8 +182,8 @@ export async function setupResume(document, events, load = loadFirebase) {
   }
   complete.addEventListener('click', () => {
     if (aiBusy || record?.completed) return;
-    return changeRecord({completed:true}, '완료 표시를 서버에 저장했어요. 걸음 수는 이 브라우저에만 기록돼요.', previous => {
-      events.dispatchEvent(new CustomEvent('first-step:resume-completed', {detail:{task:previous.task}}));
+    return changeRecord({completed:true}, '완료 표시를 서버에 저장했어요.', previous => {
+      events.dispatchEvent(new CustomEvent('first-step:resume-completed', {detail:{task:previous.task, cloudRecorded:Boolean(connectWalks)}}));
     });
   });
   linkTask.addEventListener('click', () => {
@@ -216,8 +227,10 @@ export async function setupResume(document, events, load = loadFirebase) {
     const app = firebase.initializeApp(config);
     auth = firebase.getAuth(app);
     db = firebase.getFirestore(app);
+    if (typeof window !== 'undefined') ({connectWalks} = await import('./walks.js'));
     firebase.onAuthStateChanged(auth, user => {
       unsubscribe?.();
+      disconnectWalks?.();
       reference = null;
       if (user) operationError = '';
       ready = false;
@@ -226,6 +239,7 @@ export async function setupResume(document, events, load = loadFirebase) {
       logout.hidden = !user;
       account.textContent = user ? `로그인 계정: ${user.displayName ? user.displayName + ' · ' : ''}${user.email || user.uid}` : '로그인하지 않았어요.';
       notifyAccount(user);
+      if (user && connectWalks) disconnectWalks = connectWalks(firebase, db, user, events);
       status.textContent = user ? '저장한 행동을 서버에서 확인하고 있어요…'
         : operationError || (pending ? 'Google 로그인을 기다리고 있어요. Chrome이나 Safari에서 로그인 창을 확인해 주세요.'
           : 'Google로 로그인하면 저장한 행동을 불러올 수 있어요.');
