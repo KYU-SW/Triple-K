@@ -437,6 +437,23 @@ node tests/test_ui.cjs
 
 이번 실기기 시험의 확인 범위는 **PC → 휴대폰** 반영입니다. 반대 방향은 위의 에뮬레이터 시험 기록을 참고하세요.
 
+#### 실기기 검증 사진
+
+PC에서 저장한 행동을 완료한 뒤, 휴대폰에도 같은 행동의 완료 표시가 나타났습니다.
+
+| PC 완료 화면 | 휴대폰 완료 화면 |
+| --- | --- |
+| <img src="docs/images/sync-2026-12-05/pc-adjusted-completed.png" alt="PC에서 저장 행동 완료 표시" width="380"> | <img src="docs/images/sync-2026-12-05/mobile-adjusted-completed.png" alt="휴대폰에서 같은 행동의 완료 표시" width="220"> |
+
+| 확인 단계 | PC | 휴대폰 |
+| --- | --- | --- |
+| 저장 전 | [저장 전 PC 화면](docs/images/sync-2026-12-05/pc-before.png) | [저장 전 휴대폰 화면](docs/images/sync-2026-12-05/mobile-before.png) |
+| 걸음 그래프 | [걸음 그래프 PC 화면](docs/images/sync-2026-12-05/pc-walks.png) | [걸음 그래프 휴대폰 화면](docs/images/sync-2026-12-05/mobile-walks.png) |
+| 조정한 행동 저장 후 | [조정한 행동 저장 후 PC 화면](docs/images/sync-2026-12-05/pc-adjusted-saved.png) | [조정한 행동 저장 후 휴대폰 화면](docs/images/sync-2026-12-05/mobile-adjusted-saved.png) |
+| 조정한 행동 완료 후 | [조정한 행동 완료 후 PC 화면](docs/images/sync-2026-12-05/pc-adjusted-completed.png) | [조정한 행동 완료 후 휴대폰 화면](docs/images/sync-2026-12-05/mobile-adjusted-completed.png) |
+
+추가 사진은 [PC의 최초 행동 카드 3개](docs/images/sync-2026-12-05/pc-cards.png)와 [휴대폰의 최초 저장 행동 완료 화면](docs/images/sync-2026-12-05/mobile-original-completed.png)입니다. 계정 정보는 공개용 사본에서 가렸습니다.
+
 ### 동기화 통합 시험 재현
 
 프로젝트 루트에서 실행합니다. 기존 Python 가상환경과 Chrome, Node.js, PATH에서 실행 가능한 Java 21이 필요합니다. 처음 실행할 때 CLI가 에뮬레이터를 내려받으며 브라우저는 앱에서 지정한 Firebase 웹 SDK를 불러옵니다. 아래 도구는 임시 폴더에 설치됩니다.
